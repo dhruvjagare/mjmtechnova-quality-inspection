@@ -71,21 +71,21 @@ def create_inspection_report(pdf_path: Path, output_file: Optional[Path] = None,
     # ----------------------------------------------------
     # 1. COMPANY & PROJECT BANNER
     # ----------------------------------------------------
-    ws.merge_cells("A1:N1")
+    ws.merge_cells("A1:M1")
     ws["A1"] = "MJMTECHNOVA ENGINEERING PVT. LTD."
     ws["A1"].font = Font(name="Calibri", size=16, bold=True, color="FFFFFF")
     ws["A1"].fill = PatternFill("solid", fgColor=NAVY_DARK)
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 36
 
-    ws.merge_cells("A2:N2")
+    ws.merge_cells("A2:M2")
     ws["A2"] = "AUTOMATED QUALITY INSPECTION REPORT (FIRST ARTICLE / IN-PROCESS / FINAL INSPECTION)"
     ws["A2"].font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     ws["A2"].fill = PatternFill("solid", fgColor=NAVY_MED)
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 22
 
-    ws.merge_cells("A3:N3")
+    ws.merge_cells("A3:M3")
     ws["A3"] = "S. No. 608, At Post Gogalwadi, Tal. Haveli, Dist. Pune – 412 205 | GST No. 27AATCM4920D1ZC | CIN: U28229PN2025PTC242849 | www.mjmtechnova.com"
     ws["A3"].font = Font(name="Calibri", size=9, italic=True, color="595959")
     ws["A3"].alignment = Alignment(horizontal="center", vertical="center")
@@ -133,12 +133,12 @@ def create_inspection_report(pdf_path: Path, output_file: Optional[Path] = None,
         ws[f"H{idx}"].fill = PatternFill("solid", fgColor=ICE_BLUE)
         ws[f"H{idx}"].alignment = Alignment(horizontal="left", vertical="center")
 
-        ws.merge_cells(f"J{idx}:N{idx}")
+        ws.merge_cells(f"J{idx}:M{idx}")
         ws[f"J{idx}"] = val
         ws[f"J{idx}"].font = Font(name="Calibri", size=10)
         ws[f"J{idx}"].alignment = Alignment(horizontal="left", vertical="center")
 
-        for col_letter in ["H", "I", "J", "K", "L", "M", "N"]:
+        for col_letter in ["H", "I", "J", "K", "L", "M"]:
             ws[f"{col_letter}{idx}"].border = thin_border
 
     # ----------------------------------------------------
@@ -179,36 +179,38 @@ def create_inspection_report(pdf_path: Path, output_file: Optional[Path] = None,
     sr_no = 1
 
     for item in all_items:
-        ws.row_dimensions[current_row].height = 20
+        ws.row_dimensions[current_row].height = 22
 
-        nom = item.get("nominal", 0.0)
-        up_tol = item.get("upper_tol", 0.1)
-        lo_tol = item.get("lower_tol", -0.1)
-        lsl = item.get("lsl", round(nom + lo_tol, 4))
-        usl = item.get("usl", round(nom + up_tol, 4))
-        tol_str = f"±{up_tol}" if abs(up_tol + lo_tol) < 1e-4 else f"+{up_tol}/{lo_tol}"
-
-        # X value = nominal (primary dimension)
-        x_val = nom
-        # Y value = secondary dimension if available, else blank
+        x_val = item.get("x_nominal", item.get("nominal", ""))
         y_val = item.get("y_nominal", "")
-        # Tolerance IN X
-        tol_x = tol_str
-        # Tolerance IN Y
-        tol_y = item.get("y_tolerance", "")
+        has_x = isinstance(x_val, (int, float))
+        has_y = isinstance(y_val, (int, float))
 
-        # Extract size from callout or parameter if available
+        if has_x:
+            active_nom = float(x_val)
+            up_tol = item.get("upper_tol", 0.1)
+            lo_tol = item.get("lower_tol", -0.1)
+        elif has_y:
+            active_nom = float(y_val)
+            up_tol = item.get("y_upper_tol") if item.get("y_upper_tol") is not None else item.get("upper_tol", 0.1)
+            lo_tol = item.get("y_lower_tol") if item.get("y_lower_tol") is not None else item.get("lower_tol", -0.1)
+        else:
+            active_nom = 0.0
+            up_tol, lo_tol = 0.1, -0.1
+
+        lsl = round(active_nom + lo_tol, 4)
+        usl = round(active_nom + up_tol, 4)
+        default_tol_str = f"±{up_tol:g}" if abs(up_tol + lo_tol) < 1e-4 else f"+{up_tol:g}/{lo_tol:g}"
+
+        tol_x = item.get("tol_x_display", default_tol_str) if has_x else ""
+        tol_y = item.get("y_tolerance", "") if has_y else ""
+
         raw_callout = item.get("hole_callout") or item.get("raw_text", "")
         formatted_callout = extractor.normalize_symbols(raw_callout)
 
-        # Detect size (e.g. Ø 5 mm, 5 mm, 4.2 mm, M5)
         size_val = item.get("size")
         if not size_val:
-            m_dia = re.search(r"(?:Ø|M)\s*(\d+(?:\.\d+)?)", formatted_callout)
-            if m_dia:
-                size_val = f"{m_dia.group(1)} mm"
-            else:
-                size_val = f"{nom} mm" if nom else "5 mm"
+            size_val = extractor.extract_size_from_callout(formatted_callout, active_nom)
 
         hole_callout = formatted_callout
 
@@ -217,14 +219,17 @@ def create_inspection_report(pdf_path: Path, output_file: Optional[Path] = None,
         # 2. Parameter
         ws.cell(row=current_row, column=2, value=item.get("parameter", "")).alignment = Alignment(horizontal="left", vertical="center")
         # 3. X (Nominal)
-        cell_x = ws.cell(row=current_row, column=3, value=x_val)
-        cell_x.alignment = Alignment(horizontal="right", vertical="center")
-        cell_x.number_format = "0.000" if isinstance(x_val, float) else "@"
+        cell_x = ws.cell(row=current_row, column=3, value=x_val if has_x else "")
+        cell_x.alignment = Alignment(horizontal="right" if has_x else "center", vertical="center")
+        if has_x:
+            cell_x.number_format = "0.000"
         # 4. Tolerance IN X
         ws.cell(row=current_row, column=4, value=tol_x).alignment = Alignment(horizontal="center", vertical="center")
         # 5. Y (Nominal)
-        cell_y = ws.cell(row=current_row, column=5, value=y_val)
-        cell_y.alignment = Alignment(horizontal="right", vertical="center")
+        cell_y = ws.cell(row=current_row, column=5, value=y_val if has_y else "")
+        cell_y.alignment = Alignment(horizontal="right" if has_y else "center", vertical="center")
+        if has_y:
+            cell_y.number_format = "0.000"
         # 6. Tolerance IN Y
         ws.cell(row=current_row, column=6, value=tol_y).alignment = Alignment(horizontal="center", vertical="center")
         # 7. Size
@@ -240,21 +245,21 @@ def create_inspection_report(pdf_path: Path, output_file: Optional[Path] = None,
         cell_act.number_format = "0.000"
         if populate_sample_actuals:
             offset = 0.15 * (up_tol + lo_tol) / 2.0
-            actual_val = round(nom + offset, 3)
+            actual_val = round(active_nom + offset, 3)
             cell_act.value = actual_val
         else:
             cell_act.value = None
 
-        # 11. Deviation formula
+        # 11. Deviation formula (uses X Nominal if numeric, otherwise Y Nominal)
         cell_dev = ws.cell(row=current_row, column=11)
-        cell_dev.value = f'=IF(ISBLANK(J{current_row}), "", ROUND(J{current_row}-C{current_row}, 4))'
+        cell_dev.value = f'=IF(ISBLANK(J{current_row}), "", ROUND(J{current_row}-IF(ISNUMBER(C{current_row}), C{current_row}, E{current_row}), 4))'
         cell_dev.alignment = Alignment(horizontal="right", vertical="center")
         cell_dev.number_format = "0.000"
 
-        # 12. QC Result formula (uses lsl from C-tol and usl computed)
+        # 12. QC Result formula (uses lsl and usl of active nominal)
         cell_qc = ws.cell(row=current_row, column=12)
-        lsl_val = round(nom + lo_tol, 4)
-        usl_val = round(nom + up_tol, 4)
+        lsl_val = lsl
+        usl_val = usl
         ws.cell(row=current_row, column=12).value = (
             f'=IF(ISBLANK(J{current_row}), "PENDING", '
             f'IF(AND(J{current_row}>={lsl_val}, J{current_row}<={usl_val}), "ACCEPT", "REJECT"))'

@@ -56,14 +56,20 @@ class TestDrawingAutomation(unittest.TestCase):
         self.assertEqual(meta_unseen["revision"], "06")
 
     def test_03_coordinate_table_extraction(self):
-        """Verifies hole table extraction for drawings with coordinate tables."""
+        """Verifies unified hole table extraction (with X, Tol IN X, Y, Tol IN Y) for drawings with coordinate tables."""
         p_coord = DRAWINGS_DIR / "P25AYC100229001 (1).PDF"
         coords = self.extractor.extract_coordinate_table(p_coord)
-        self.assertGreaterEqual(len(coords), 50, "P25AYC100229 coordinate count mismatch")
+        self.assertEqual(len(coords), 31, "P25AYC100229 should extract 31 unified hole rows")
+        for c in coords:
+            self.assertNotEqual(c.get("y_nominal", ""), "", f"Missing Y nominal for {c['parameter']}")
+            self.assertNotEqual(c.get("y_tolerance", ""), "", f"Missing Y tolerance for {c['parameter']}")
 
         p_hole_table = DRAWINGS_DIR / "P26G2A2000010010 (1).PDF"
         coords_g2a = self.extractor.extract_coordinate_table(p_hole_table)
-        self.assertGreaterEqual(len(coords_g2a), 60, "P26G2A coordinate count mismatch")
+        self.assertEqual(len(coords_g2a), 38, "P26G2A should extract 38 unified hole rows")
+        for c in coords_g2a:
+            self.assertNotEqual(c.get("y_nominal", ""), "", f"Missing Y nominal for {c['parameter']}")
+            self.assertNotEqual(c.get("y_tolerance", ""), "", f"Missing Y tolerance for {c['parameter']}")
 
     def test_04_dataset_integrity(self):
         """Verifies dataset file presence, schema, and noise-free contents."""
@@ -116,7 +122,9 @@ class TestDrawingAutomation(unittest.TestCase):
 
             # Check table header
             self.assertEqual(ws["A11"].value, "Sr. No.")
-            self.assertEqual(ws["B11"].value, "Characteristic / Parameter")
+            self.assertEqual(ws["B11"].value, "Parameter")
+            self.assertEqual(ws["E11"].value, "Y (Nominal)")
+            self.assertEqual(ws["F11"].value, "Tolerance IN Y")
 
             # Check data row exists
             self.assertIsNotNone(ws["A12"].value, f"No inspection rows in {xfile.name}")

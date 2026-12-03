@@ -205,7 +205,7 @@ export default function Dashboard({ user, onLogout }) {
                             ) : (
                               typeof row[c.key] === 'number'
                                 ? row[c.key].toFixed(3)
-                                : (row[c.key] ?? '—')
+                                : (row[c.key] === '' || row[c.key] === null || row[c.key] === undefined ? '—' : row[c.key])
                             )}
                           </td>
                         ))}

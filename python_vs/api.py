@@ -153,14 +153,32 @@ async def extract_pdf(
 
         rows = []
         for idx, item in enumerate(all_items, start=1):
-            nom    = item.get("nominal", 0.0)
-            up_tol = item.get("upper_tol", 0.1)
-            lo_tol = item.get("lower_tol", -0.1)
-            lsl    = round(nom + lo_tol, 4)
-            usl    = round(nom + up_tol, 4)
-            tol_str = f"±{up_tol}" if abs(up_tol + lo_tol) < 1e-4 else f"+{up_tol}/{lo_tol}"
-            actual  = round(nom + 0.15 * (up_tol + lo_tol) / 2.0, 3)
-            dev     = round(actual - nom, 4)
+            x_nom = item.get("x_nominal", item.get("nominal", ""))
+            y_nom = item.get("y_nominal", "")
+            has_x = isinstance(x_nom, (int, float))
+            has_y = isinstance(y_nom, (int, float))
+
+            if has_x:
+                active_nom = float(x_nom)
+                up_tol = item.get("upper_tol", 0.1)
+                lo_tol = item.get("lower_tol", -0.1)
+            elif has_y:
+                active_nom = float(y_nom)
+                up_tol = item.get("y_upper_tol") if item.get("y_upper_tol") is not None else item.get("upper_tol", 0.1)
+                lo_tol = item.get("y_lower_tol") if item.get("y_lower_tol") is not None else item.get("lower_tol", -0.1)
+            else:
+                active_nom = 0.0
+                up_tol, lo_tol = 0.1, -0.1
+
+            lsl = round(active_nom + lo_tol, 4)
+            usl = round(active_nom + up_tol, 4)
+            default_tol_str = f"±{up_tol:g}" if abs(up_tol + lo_tol) < 1e-4 else f"+{up_tol:g}/{lo_tol:g}"
+
+            tol_x = item.get("tol_x_display", default_tol_str) if has_x else ""
+            tol_y = item.get("y_tolerance", "") if has_y else ""
+
+            actual = round(active_nom + 0.15 * (up_tol + lo_tol) / 2.0, 3)
+            dev = round(actual - active_nom, 4)
             status_val = "ACCEPT" if lsl <= actual <= usl else "REJECT"
 
             raw_callout = item.get("hole_callout") or item.get("raw_text", "")
@@ -168,19 +186,15 @@ async def extract_pdf(
 
             size_val = item.get("size")
             if not size_val:
-                m_dia = re.search(r"(?:Ø|M)\s*(\d+(?:\.\d+)?)", formatted_callout)
-                if m_dia:
-                    size_val = f"{m_dia.group(1)} mm"
-                else:
-                    size_val = f"{nom} mm" if nom else "5 mm"
+                size_val = extractor.extract_size_from_callout(formatted_callout, active_nom)
 
             rows.append({
                 "sr":           idx,
                 "parameter":    item.get("parameter", ""),
-                "x_nominal":    nom,
-                "tol_x":        tol_str,
-                "y_nominal":    item.get("y_nominal", ""),
-                "tol_y":        item.get("y_tolerance", ""),
+                "x_nominal":    x_nom if has_x else "",
+                "tol_x":        tol_x,
+                "y_nominal":    y_nom if has_y else "",
+                "tol_y":        tol_y,
                 "size":         size_val,
                 "hole_callout": formatted_callout,
                 "instrument":   item.get("inspection_tool", ""),
